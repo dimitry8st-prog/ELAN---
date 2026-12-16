@@ -34,8 +34,17 @@ const worker = {
         return Response.json({ message: "Метод не поддерживается." }, { status: 405 });
       }
 
+      if (request.headers.get("origin") !== url.origin) {
+        return Response.json({ message: "Недопустимый источник." }, { status: 403 });
+      }
+      if (request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json") {
+        return Response.json({ message: "Ожидается JSON." }, { status: 415 });
+      }
+      const payload = await request.json().catch(() => null) as Record<string, unknown> | null;
+      if (!payload || typeof payload !== "object" || Array.isArray(payload) || payload.consent !== true) {
+        return Response.json({ message: "Проверьте данные и согласие." }, { status: 400 });
+      }
       try {
-        const payload = await request.json() as Record<string, unknown>;
         const clean = (value: unknown, maxLength: number) =>
           typeof value === "string" ? value.trim().slice(0, maxLength) : "";
 
@@ -59,8 +68,8 @@ const worker = {
         ).bind(name, contact, question).run();
 
         return Response.json({ ok: true }, { status: 201 });
-      } catch (error) {
-        console.error("Unable to save consultation request", error);
+      } catch {
+        console.error("Unable to save consultation request");
         return Response.json(
           { message: "Сервис временно недоступен. Попробуйте отправить заявку позже." },
           { status: 503 },
