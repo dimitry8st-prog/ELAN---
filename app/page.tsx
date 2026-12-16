@@ -63,6 +63,7 @@ export default function Home() {
           name: data.get("name"),
           contact: data.get("contact"),
           question: data.get("question"),
+          consent: data.get("consent") === "yes",
           website: data.get("website"),
         }),
       });
@@ -131,7 +132,7 @@ export default function Home() {
           <label>Телефон, email или мессенджер<input required name="contact" maxLength={120} placeholder="Удобный способ связи"/></label>
           <label>Ваш вопрос <span className="optional">необязательно</span><textarea name="question" maxLength={1000} placeholder="Коротко опишите запрос"/></label>
           <label className="honeypot" aria-hidden="true">Сайт<input name="website" tabIndex={-1} autoComplete="off"/></label>
-          <label className="consent"><input required type="checkbox"/> <span>Согласен(на) на использование указанных данных только для ответа на моё обращение.</span></label>
+          <label className="consent"><input required type="checkbox" name="consent" value="yes"/> <span>Согласен(на) на использование указанных данных только для ответа на моё обращение.</span></label>
           <button className="button primary" type="submit" disabled={formState === "sending"}>{formState === "sending" ? "Отправляем…" : "Отправить заявку"}</button>
           {formMessage && <p className={`formMessage ${formState}`} role="status">{formMessage}</p>}
         </form>
