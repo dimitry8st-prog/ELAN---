@@ -63,10 +63,11 @@ const worker = {
           );
         }
 
-        await env.DB.prepare(
+        const result = await env.DB.prepare(
           "INSERT INTO consultation_requests (name, contact, question) VALUES (?, ?, ?)",
         ).bind(name, contact, question).run();
 
+        if (!result.success) throw new Error("Write failed");
         return Response.json({ ok: true }, { status: 201 });
       } catch {
         console.error("Unable to save consultation request");

@@ -44,6 +44,7 @@ export default defineConfig(async () => {
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
   return {
+    define: { __SITE_PREVIEW__: JSON.stringify(process.env.SITE_PREVIEW === "1") },
     server: {
       host: "0.0.0.0",
       allowedHosts: ["terminal.local"],

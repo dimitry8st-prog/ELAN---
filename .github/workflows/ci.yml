@@ -15,4 +15,5 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - run: SITE_PREVIEW=1 npm test
       - run: npm audit --audit-level=high

@@ -76,3 +76,19 @@ test("rejects foreign origin, malformed JSON and missing or false consent before
   }
   assert.equal(calls, 0);
 });
+
+test("no saved confirmation for honeypot or unsuccessful D1 write", async () => {
+  const { default: worker } = await import("../dist/server/index.js");
+  let writes = 0;
+  const env = { DB: { prepare() { return { bind() { return {
+    async run() { writes++; return { success: false }; },
+  }; } }; } } };
+  for (const [website, expected] of [["ignored", 200], ["", 503]]) {
+    const response = await worker.fetch(new Request("https://demo.invalid/api/requests", {
+      method: "POST", headers: { origin: "https://demo.invalid", "content-type": "application/json" },
+      body: JSON.stringify({ website, name: "Synthetic", contact: "test@example.invalid", consent: true }),
+    }), env, {});
+    assert.equal(response.status, expected);
+  }
+  assert.equal(writes, 1);
+});
