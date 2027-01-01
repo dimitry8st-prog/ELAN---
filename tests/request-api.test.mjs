@@ -24,7 +24,7 @@ test("stores a valid consultation request", async () => {
           return {
             bind(...values) {
               inserted = { sql, values };
-              return { run: async () => ({ success: true }) };
+              return { run: async () => ({ success: true, meta: { changes: 1 } }) };
             },
           };
         },
@@ -91,4 +91,31 @@ test("no saved confirmation for honeypot or unsuccessful D1 write", async () => 
     assert.equal(response.status, expected);
   }
   assert.equal(writes, 1);
+});
+
+test("migration and atomic repeat guard on an isolated SQLite database", async (t) => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const { readFileSync } = await import("node:fs");
+  const { default: worker } = await import("../dist/server/index.js");
+  const db = new DatabaseSync(":memory:");
+  t.after(() => db.close());
+  db.exec(readFileSync(new URL("../drizzle/0000_sleepy_blade.sql", import.meta.url), "utf8"));
+  const DB = { prepare(sql) {
+    return { bind(...args) {
+      return { run: () => ({ success: true, meta: db.prepare(sql).run(...args) }) };
+    } };
+  } };
+  const submit = (values = {}) => worker.fetch(new Request("https://demo.invalid/api/requests", {
+    method: "POST", headers: { origin: "https://demo.invalid", "content-type": "application/json" },
+    body: JSON.stringify({ consent: true, name: "Synthetic", contact: "demo@example.invalid", ...values }),
+  }), { DB }, {});
+  assert.equal((await submit({ name: "S".repeat(81) })).status, 400);
+  assert.equal((await submit({ contact: "a".repeat(121) })).status, 400);
+  assert.equal((await submit({ question: "b".repeat(1001) })).status, 400);
+  assert.deepEqual((await Promise.all([submit(), submit()])).map(r => r.status).sort(), [201, 409]);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM consultation_requests").get().n, 1);
+  assert.equal((await submit({ question: "Different" })).status, 201);
+  db.exec("UPDATE consultation_requests SET created_at = datetime('now', '-61 seconds')");
+  assert.equal((await submit()).status, 201);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM consultation_requests").get().n, 3);
 });

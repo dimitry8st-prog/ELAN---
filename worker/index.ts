@@ -52,22 +52,33 @@ const worker = {
           return Response.json({ ok: true });
         }
 
-        const name = clean(payload.name, 80);
-        const contact = clean(payload.contact, 120);
-        const question = clean(payload.question, 1000);
+        const name = typeof payload.name === "string" ? payload.name.trim() : "";
+        const contact = typeof payload.contact === "string" ? payload.contact.trim() : "";
+        const question = typeof payload.question === "string" ? payload.question.trim() : "";
 
-        if (name.length < 2 || contact.length < 5) {
+        if (name.length < 2 || name.length > 80 || contact.length < 5 || contact.length > 120 ||
+            question.length > 1000 || (payload.question != null && typeof payload.question !== "string")) {
           return Response.json(
-            { message: "Проверьте имя и контакт для связи." },
+            { message: "Проверьте имя, контакт и длину вопроса." },
             { status: 400 },
           );
         }
 
+        // Keep the duplicate check and write in the same SQLite statement.
         const result = await env.DB.prepare(
-          "INSERT INTO consultation_requests (name, contact, question) VALUES (?, ?, ?)",
-        ).bind(name, contact, question).run();
+          `INSERT INTO consultation_requests (name, contact, question)
+           SELECT ?, ?, ? WHERE NOT EXISTS (
+             SELECT 1 FROM consultation_requests
+             WHERE created_at > datetime('now', '-60 seconds')
+               AND name = ? AND contact = ? AND question = ?
+           )`,
+        ).bind(name, contact, question, name, contact, question).run();
 
         if (!result.success) throw new Error("Write failed");
+        if (result.meta.changes === 0) {
+          return Response.json({ message: "Повторная отправка. Подождите минуту." }, { status: 409 });
+        }
+        if (result.meta.changes !== 1) throw new Error("Unknown write count");
         return Response.json({ ok: true }, { status: 201 });
       } catch {
         console.error("Unable to save consultation request");
