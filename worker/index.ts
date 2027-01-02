@@ -65,27 +65,29 @@ const worker = {
         }
 
         // Keep the duplicate check and write in the same SQLite statement.
+        // Use the same timestamp for the write and the refusal classification.
+        const now = Math.floor(Date.now() / 1000);
         const result = await env.DB.prepare(
           `INSERT INTO consultation_requests (name, contact, question)
            SELECT ?, ?, ? WHERE NOT EXISTS (
              SELECT 1 FROM consultation_requests
-             WHERE created_at > datetime('now', '-60 seconds')
+             WHERE created_at > datetime(?, 'unixepoch', '-60 seconds')
                AND name = ? AND contact = ? AND question = ?
            ) AND (
              SELECT count(*) FROM consultation_requests
-             WHERE created_at > datetime('now', '-60 seconds')
+             WHERE created_at > datetime(?, 'unixepoch', '-60 seconds')
                AND lower(contact) = lower(?)
            ) < 5`,
-        ).bind(name, contact, question, name, contact, question, contact).run();
+        ).bind(name, contact, question, now, name, contact, question, now, contact).run();
 
         if (!result.success) throw new Error("Write failed");
         if (result.meta.changes === 0) {
           // Only classify a refused write here. The limit itself must be atomic.
           const duplicate = await env.DB.prepare(
             `SELECT 1 FROM consultation_requests
-             WHERE created_at > datetime('now', '-60 seconds')
+             WHERE created_at > datetime(?, 'unixepoch', '-60 seconds')
                AND name = ? AND contact = ? AND question = ? LIMIT 1`,
-          ).bind(name, contact, question).first();
+          ).bind(now, name, contact, question).first();
           if (!duplicate) {
             return Response.json({ message: "Слишком много заявок. Подождите минуту." },
               { status: 429, headers: { "Retry-After": "60" } });

@@ -100,8 +100,11 @@ test("migration and atomic repeat guard on an isolated SQLite database", async (
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(readFileSync(new URL("../drizzle/0000_sleepy_blade.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../drizzle/0001_request_window.sql", import.meta.url), "utf8"));
   const DB = { prepare(sql) {
     return { bind(...args) {
+      const plan = db.prepare("EXPLAIN QUERY PLAN " + sql).all(...args);
+      assert.ok(plan.some(row => row.detail.includes("requests_created_at_idx")));
       return {
         run: () => ({ success: true, meta: db.prepare(sql).run(...args) }),
         first: () => db.prepare(sql).get(...args) ?? null,
