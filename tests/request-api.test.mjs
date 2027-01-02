@@ -102,7 +102,10 @@ test("migration and atomic repeat guard on an isolated SQLite database", async (
   db.exec(readFileSync(new URL("../drizzle/0000_sleepy_blade.sql", import.meta.url), "utf8"));
   const DB = { prepare(sql) {
     return { bind(...args) {
-      return { run: () => ({ success: true, meta: db.prepare(sql).run(...args) }) };
+      return {
+        run: () => ({ success: true, meta: db.prepare(sql).run(...args) }),
+        first: () => db.prepare(sql).get(...args) ?? null,
+      };
     } };
   } };
   const submit = (values = {}) => worker.fetch(new Request("https://demo.invalid/api/requests", {
@@ -118,4 +121,15 @@ test("migration and atomic repeat guard on an isolated SQLite database", async (
   db.exec("UPDATE consultation_requests SET created_at = datetime('now', '-61 seconds')");
   assert.equal((await submit()).status, 201);
   assert.equal(db.prepare("SELECT count(*) AS n FROM consultation_requests").get().n, 3);
+
+  const burst = await Promise.all(Array.from({ length: 8 }, (_, i) =>
+    submit({ contact: i % 2 ? "DEMO@example.invalid" : "demo@example.invalid", question: "Test " + i })));
+  assert.equal(burst.filter(r => r.status === 201).length, 4);
+  assert.equal(burst.filter(r => r.status === 429).length, 4);
+  for (const r of burst.filter(r => r.status === 429)) assert.equal(r.headers.get("retry-after"), "60");
+  assert.equal((await submit()).status, 409);
+  assert.equal(db.prepare("SELECT count(*) AS n FROM consultation_requests").get().n, 7);
+  assert.equal((await submit({ contact: "other@example.invalid" })).status, 201);
+  db.exec("UPDATE consultation_requests SET created_at = datetime('now', '-61 seconds')");
+  assert.equal((await submit({ question: "Test 7" })).status, 201);
 });

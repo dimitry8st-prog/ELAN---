@@ -71,11 +71,25 @@ const worker = {
              SELECT 1 FROM consultation_requests
              WHERE created_at > datetime('now', '-60 seconds')
                AND name = ? AND contact = ? AND question = ?
-           )`,
-        ).bind(name, contact, question, name, contact, question).run();
+           ) AND (
+             SELECT count(*) FROM consultation_requests
+             WHERE created_at > datetime('now', '-60 seconds')
+               AND lower(contact) = lower(?)
+           ) < 5`,
+        ).bind(name, contact, question, name, contact, question, contact).run();
 
         if (!result.success) throw new Error("Write failed");
         if (result.meta.changes === 0) {
+          // Only classify a refused write here. The limit itself must be atomic.
+          const duplicate = await env.DB.prepare(
+            `SELECT 1 FROM consultation_requests
+             WHERE created_at > datetime('now', '-60 seconds')
+               AND name = ? AND contact = ? AND question = ? LIMIT 1`,
+          ).bind(name, contact, question).first();
+          if (!duplicate) {
+            return Response.json({ message: "Слишком много заявок. Подождите минуту." },
+              { status: 429, headers: { "Retry-After": "60" } });
+          }
           return Response.json({ message: "Повторная отправка. Подождите минуту." }, { status: 409 });
         }
         if (result.meta.changes !== 1) throw new Error("Unknown write count");
