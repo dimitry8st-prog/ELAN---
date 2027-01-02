@@ -1,0 +1,29 @@
+name: Verify
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: SITE_PREVIEW=1 npm test
+      - run: npm audit --audit-level=high
+      - name: Check migration configuration and social image renderer
+        run: |
+          node_modules/.bin/drizzle-kit check
+          node --input-type=module - <<'JS'
+          import React from "react";
+          import { ImageResponse } from "@vercel/og";
+          const body = React.createElement("div", { style: { display: "flex" } }, "Synthetic");
+          const png = await new ImageResponse(body, { width: 300, height: 100 }).arrayBuffer();
+          if (new Uint8Array(png)[0] !== 137 || png.byteLength < 150) throw Error("missing PNG");
+          JS

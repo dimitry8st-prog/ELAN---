@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useState, useSyncExternalStore } from "react";
 
 const services = [
   { name: "Консультация и диагностика", items: [
@@ -39,7 +39,12 @@ const faqs = [
 
 type FormState = "idle" | "sending" | "success" | "error";
 
+const subscribe = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+
 export default function Home() {
+  const ready = useSyncExternalStore(subscribe, clientReady, serverReady);
   const [menuOpen, setMenuOpen] = useState(false);
   const [activeService, setActiveService] = useState(0);
   const [faqOpen, setFaqOpen] = useState<number | null>(0);
@@ -50,6 +55,7 @@ export default function Home() {
 
   async function submitRequest(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!ready || formState === "sending") return;
     setFormState("sending");
     setFormMessage("");
     const form = event.currentTarget;
@@ -63,14 +69,15 @@ export default function Home() {
           name: data.get("name"),
           contact: data.get("contact"),
           question: data.get("question"),
+          consent: data.get("consent") === "yes",
           website: data.get("website"),
         }),
       });
-      const result = (await response.json()) as { message?: string };
-      if (!response.ok) throw new Error(result.message || "Не удалось отправить заявку");
+      const result = (await response.json()) as { ok?: boolean; message?: string };
+      if (response.status !== 201 || result.ok !== true) throw new Error(result.message || "Не удалось отправить заявку");
       form.reset();
       setFormState("success");
-      setFormMessage("Заявка принята. Мы свяжемся с вами, чтобы уточнить детали.");
+      setFormMessage("Заявка сохранена. Время консультации пока не подтверждено.");
     } catch (error) {
       setFormState("error");
       setFormMessage(error instanceof Error ? error.message : "Не удалось отправить заявку. Попробуйте ещё раз.");
@@ -126,13 +133,14 @@ export default function Home() {
 
       <section className="booking" id="booking">
         <div><p className="eyebrow">Запись на консультацию</p><h2>Расскажите, что вас беспокоит</h2><p>Оставьте удобный контакт. Мы уточним запрос и согласуем время консультации.</p><div className="bookingNote"><b>Важно</b><span>Окончательное решение о процедуре принимает специалист после консультации и исключения противопоказаний.</span></div></div>
-        <form onSubmit={submitRequest} aria-busy={formState === "sending"}>
-          <label>Ваше имя<input required name="name" autoComplete="name" maxLength={80} placeholder="Как к вам обращаться"/></label>
-          <label>Телефон, email или мессенджер<input required name="contact" maxLength={120} placeholder="Удобный способ связи"/></label>
-          <label>Ваш вопрос <span className="optional">необязательно</span><textarea name="question" maxLength={1000} placeholder="Коротко опишите запрос"/></label>
-          <label className="honeypot" aria-hidden="true">Сайт<input name="website" tabIndex={-1} autoComplete="off"/></label>
-          <label className="consent"><input required type="checkbox"/> <span>Согласен(на) на использование указанных данных только для ответа на моё обращение.</span></label>
-          <button className="button primary" type="submit" disabled={formState === "sending"}>{formState === "sending" ? "Отправляем…" : "Отправить заявку"}</button>
+        <form method="post" action="/api/requests" onSubmit={submitRequest} aria-busy={formState === "sending"}>
+          <noscript>Для отправки формы включите JavaScript.</noscript>
+          <label>Ваше имя<input disabled={!ready} required name="name" autoComplete="name" maxLength={80} placeholder="Как к вам обращаться"/></label>
+          <label>Телефон, email или мессенджер<input disabled={!ready} required name="contact" maxLength={120} placeholder="Удобный способ связи"/></label>
+          <label>Ваш вопрос <span className="optional">необязательно</span><textarea disabled={!ready} name="question" maxLength={1000} placeholder="Коротко опишите запрос"/></label>
+          <label className="honeypot" aria-hidden="true">Сайт<input disabled={!ready} name="website" tabIndex={-1} autoComplete="off"/></label>
+          <label className="consent"><input disabled={!ready} required type="checkbox" name="consent" value="yes"/> <span>Согласен(на) на использование указанных данных только для ответа на моё обращение.</span></label>
+          <button className="button primary" type="submit" disabled={!ready || formState === "sending"}>{formState === "sending" ? "Отправляем…" : "Отправить заявку"}</button>
           {formMessage && <p className={`formMessage ${formState}`} role="status">{formMessage}</p>}
         </form>
       </section>

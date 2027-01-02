@@ -1,0 +1,1 @@
+CREATE INDEX `requests_created_at_idx` ON `consultation_requests` (`created_at`);
